@@ -35,7 +35,10 @@ class StewardTests(unittest.TestCase):
         self.commit = dict(parents=[dict(sha=BASE)], author=dict(id=42), committer=dict(id=42))
         self.timeline = "/issues/3/timeline?per_page=100"
         self.api = {
-            "/actions/runs/7/jobs?per_page=100": dict(total_count=1, jobs=[dict(steps=[self.step])]),
+            "/actions/runs/7/jobs?per_page=100": dict(total_count=1, jobs=[dict(name="Build", steps=[self.step])]),
+            "/rules/branches/main": [dict(type="required_status_checks", parameters=dict(
+                strict_required_status_checks_policy=True,
+                required_status_checks=[dict(context="Build", integration_id=15368)]))],
             "/pulls/3": self.pr, "/pulls/3/files": [self.file], self.timeline: [],
             "/issues/1": dict(state="open", number=1),
             "/commits/" + HEAD: self.commit,
@@ -76,6 +79,8 @@ class StewardTests(unittest.TestCase):
             (self.file, "filename", "test.py"), (self.file, "changes", 9), (self.file, "status", "renamed"),
             (self.api, self.timeline, [dict(event="head_ref_force_pushed")]),
             (self.api, self.timeline, [dict(event="reviewed", body="Please approve")]),
+            (self.api, self.timeline, [dict(event="commented", body="Please hold")]),
+            (self.api, "/rules/branches/main", []),
             (self.api, self.timeline, [{}] * 100),
         ]:
             with self.subTest(field=key), patch.dict(item, {key: value}), self.assertRaises(ValueError):

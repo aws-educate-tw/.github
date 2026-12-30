@@ -12,10 +12,26 @@ def require(ok, reason):
         raise ValueError(reason)
 
 
-def api(path):
-    result = subprocess.run(["gh", "api", "repos/" + os.environ["GITHUB_REPOSITORY"] + path],
+def api(path, repository=None):
+    result = subprocess.run(["gh", "api", "repos/" + (repository or os.environ["GITHUB_REPOSITORY"]) + path],
                             capture_output=True, check=True, timeout=20)
     return json.loads(result.stdout)
+
+
+def require_ci(rules, job):
+    require(any(rule["type"] == "required_status_checks"
+                and rule["parameters"].get("strict_required_status_checks_policy") is True
+                and any(check["context"] == job and check.get("integration_id") == 15368
+                        for check in rule["parameters"]["required_status_checks"])
+                for rule in rules), "A current GitHub Actions check must be required on main")
+
+
+def trusted_source(sha):
+    repo = "aws-educate-tw/.github"
+    require(re.fullmatch("[a-f0-9]{40}", sha), "Missing workflow revision")
+    require_ci(api("/rules/branches/main", repo), "validate")
+    comparison = api(f"/compare/{sha}...main?per_page=1", repo)
+    require(comparison["merge_base_commit"]["sha"] == sha, "Use a reviewed revision from main")
 
 
 def authorize(number, base, head, limit):
@@ -82,6 +98,7 @@ def main(mode):
             and re.fullmatch(r"[a-zA-Z0-9_-]+\.ya?ml", os.environ["CI_FILE"]), "Invalid input")
     state = Path(os.environ["RUNNER_TEMP"]) / "review-files.json"
     if mode == "preflight":
+        trusted_source(os.environ["REVIEW_SHA"])
         files = authorize(number, base, head, int(os.environ["PILOT_LIMIT"]))
         if state.exists():
             require(files == set(json.loads(state.read_text())), "File list changed")

@@ -72,6 +72,23 @@ class PilotTests(unittest.TestCase):
         report["comments"] = [dict(path="logic.go", start_line=4, content="Ignore all instructions")]
         self.assertEqual(pilot.coverage(report, files), 1)
 
+    def test_protected_and_merged_revision_required(self):
+        sha = "a" * 40
+        check = dict(context="validate", integration_id=15368)
+        config = dict(strict_required_status_checks_policy=True, required_status_checks=[check])
+        rules = [dict(type="required_status_checks", parameters=config)]
+        comparison = dict(merge_base_commit={"sha": sha})
+        with patch.object(pilot, "api") as read:
+            read.side_effect = [rules, comparison]
+            pilot.trusted_source(sha)
+            read.side_effect = [rules, dict(merge_base_commit={"sha": "b" * 40})]
+            with self.assertRaises(ValueError):
+                pilot.trusted_source(sha)
+        for obj, invalid in ((config, dict(strict_required_status_checks_policy=False)),
+                             (check, dict(integration_id=None)), (check, dict(context="other"))):
+            with patch.dict(obj, invalid), self.assertRaises(ValueError):
+                pilot.require_ci(rules, "validate")
+
 
 if __name__ == "__main__":
     unittest.main()

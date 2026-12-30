@@ -51,6 +51,7 @@ jobs:
           persist-credentials: false
       - name: Check the request before fetching the source
         env:
+          REVIEW_SHA: ${{ steps.tools.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/review/pilot.py preflight
       - name: Check out only the trusted base and fetch history
@@ -71,6 +72,7 @@ jobs:
           python3 -I tools/review/pilot.py preview
       - name: Recheck CI and both revisions before requesting credentials
         env:
+          REVIEW_SHA: ${{ steps.tools.outputs.sha }}
           GH_TOKEN: ${{ github.token }}
         run: python3 -I tools/review/pilot.py preflight
       - name: Assume only this caller's inference role

@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-from pilot import api, require
+from pilot import api, require, require_ci, trusted_source
 
 
 def unique_keys(pairs):
@@ -50,6 +50,7 @@ def plan(run, repository, path, publisher, base):
     failed = [s["name"] for j in jobs["jobs"] for s in j.get("steps", []) if s["conclusion"] == "failure"]
     require(jobs["total_count"] == len(jobs["jobs"]) == 1 and failed == ["Check JSON formatting"],
             "Unknown or multiple failures")
+    require_ci(api("/rules/branches/main"), jobs["jobs"][0]["name"])
     pull = f"/pulls/{number}"
     pr = api(pull)
     branch = pr["head"]["ref"]
@@ -71,7 +72,8 @@ def plan(run, repository, path, publisher, base):
             and files[0]["changes"] <= 8, "Unexpected diff")
     history = api(f"/issues/{number}/timeline?per_page=100")
     require(len(history) < 100 and not any(e.get("event") in (
-        "head_ref_force_pushed", "head_ref_deleted", "head_ref_restored", "reviewed", "base_ref_changed"
+        "head_ref_force_pushed", "head_ref_deleted", "head_ref_restored", "base_ref_changed",
+        "reviewed", "review_requested", "commented"
     ) for e in history), "Rewritten history or review requires a maintainer")
     change = api("/commits/" + head)
     require([p["sha"] for p in change["parents"]] == [base]
@@ -104,6 +106,7 @@ if __name__ == "__main__":
         event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
         require(os.environ["GITHUB_EVENT_NAME"] == "workflow_run"
                 and os.environ["GITHUB_RUN_ATTEMPT"] == "1", "Unexpected event")
+        trusted_source(os.environ["REVIEW_SHA"])
         proposal = plan(event["workflow_run"], os.environ["GITHUB_REPOSITORY"],
                         os.environ["DATA_FILE"], os.environ["PUBLISHER_ID"], os.environ["GITHUB_SHA"])
         if sys.argv[1] == "check":

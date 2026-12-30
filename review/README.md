@@ -4,6 +4,12 @@ Both workflows are opt-in. Pin the workflow and its IAM trust to the same full c
 in this repository. A caller can be public or private. Protect main, require current CI
 and review changes to both workflow files before enrolling any repository.
 
+Inspect [the proposed main ruleset](require-ci.json) and import it in this repository
+after the validation job has passed. Check its effect on existing maintainers first.
+Both callers require the strict GitHub Actions check on shared main and a pin in its
+merged history. If the PR is squashed, repin the callers and trust to the resulting
+main commit. Keep both trials disabled until that check succeeds.
+
 ## Advisory review
 
 Call `aws-educate-tw/.github/.github/workflows/review.yml@<commit>` from
@@ -47,6 +53,8 @@ Allow contents write only. Exclude workflows, approval permissions and ruleset b
 Protect main against App writes. Contents write by itself does not prevent merging.
 If this separation cannot be verified, keep repair disabled. No private key is needed.
 
+Require the caller's single CI job on current main with GitHub Actions as the
+check source. A review request, comment or submitted review puts the repair on hold.
 Set `PR_STEWARD_ENABLED=true` for the controlled trial. The only recognized failure
 is the final `Check JSON formatting` step of the single CI job in `ci.yml`.
 The runner never checks out PR code, processes instructions in logs or comments,

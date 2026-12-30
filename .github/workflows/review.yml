@@ -1,0 +1,89 @@
+name: Bounded repository review
+on:
+  workflow_call:
+    inputs:
+      number:
+        type: number
+        required: true
+      head:
+        type: string
+        required: true
+      ci_file:
+        type: string
+        default: ci.yml
+    secrets:
+      review_role:
+        required: false
+permissions: {}
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.REVIEW_PILOT_ENABLED == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    concurrency:
+      group: review-pilot-${{ github.repository_id }}
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    env:
+      PR_NUMBER: ${{ inputs.number }}
+      PR_HEAD: ${{ inputs.head }}
+      CI_FILE: ${{ inputs.ci_file }}
+      PILOT_LIMIT: ${{ vars.REVIEW_PILOT_LIMIT || '0' }}
+    steps:
+      - name: Require an immutable tool revision
+        id: tools
+        env:
+          JOB_INFO: ${{ toJSON(job) }}
+        run: |
+          sha=$(jq -er '.workflow_sha | select(test("^[a-f0-9]{40}$"))' <<< "$JOB_INFO")
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Read the pinned reviewer
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: aws-educate-tw/.github
+          ref: ${{ steps.tools.outputs.sha }}
+          path: tools
+          sparse-checkout: review
+          persist-credentials: false
+      - name: Check the request before fetching the source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/review/pilot.py preflight
+      - name: Check out only the trusted base and fetch history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: source
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Confirm the full diff without starting inference
+        run: |
+          set -euo pipefail
+          git -C source merge-base --is-ancestor "$GITHUB_SHA" "$PR_HEAD"
+          curl --fail --silent --show-error --location --max-time 45 https://github.com/alibaba/open-code-review/releases/download/v1.15.6/opencodereview-linux-amd64 -o "$RUNNER_TEMP/ocr"
+          echo "2b6d207f214d46984d70674796543d3ad0951a2e092bb3e780c99857cf24183b  $RUNNER_TEMP/ocr" | sha256sum -c -
+          chmod u+x "$RUNNER_TEMP/ocr"
+          bash tools/review/run.sh preview
+          python3 -I tools/review/pilot.py preview
+      - name: Recheck CI and both revisions before requesting credentials
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/review/pilot.py preflight
+      - name: Assume only this caller's inference role
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ secrets.review_role }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - name: Run one bounded review
+        run: bash tools/review/run.sh review
+      - name: Recheck the revision and summarize coverage
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I tools/review/pilot.py report

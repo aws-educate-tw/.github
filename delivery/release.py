@@ -114,7 +114,7 @@ def decide():
     link = f"https://github.com/{REPO}/actions/runs/" + os.environ["GITHUB_RUN_ID"]
     review = api(f"pulls/{NUMBER}/reviews", "POST", commit_id=HEAD,
                  event="APPROVE" if publish else "COMMENT",
-                 body=f"Claude Sonnet 4.6 reviewed {HEAD}. {result} [Review details]({link})")
+                 body=f"Claude Opus 5.5 reviewed {HEAD}. {result} [Review details]({link})")
     if not publish:
         require(passed, "Review blocked. See the review summary.")
         return

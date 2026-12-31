@@ -11,8 +11,15 @@ Grant the calling job Actions read, contents write, pull requests write and ID
 token write. Pass only `review_role`, the ARN of a dedicated Bedrock inference role.
 Bind its GitHub OIDC trust to the caller's immutable subject, repository ID, actor ID,
 main ref, STS audience and this reusable workflow at its exact revision. Allow only
-`bedrock:InvokeModel` on the Japan Sonnet 4.6 profile and its target models.
+`bedrock:InvokeModel` on `jp.anthropic.claude-opus-5-5` and its Tokyo and Osaka
+target models. Update the model grant alongside the caller pin. There is no fallback.
 Enable Actions review submissions only for enrolled repositories.
+
+Other trusted delivery jobs can use the same pinned `review.py` with their own
+Bedrock client. Pass ordered `file` and `patch` records and optional base-branch
+guidance to `build_request`. Send it once with Converse, then call `check` with the
+response and the same records. Only a complete set of `pass` results qualifies.
+Keep reasoning blocks and raw responses out of logs and pull requests.
 
 The caller's PR check must run on the actual PR and invoke `bash scripts/check-module.sh`.
 The script must test and build the selected module with the workspace disabled.

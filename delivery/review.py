@@ -7,8 +7,8 @@ import subprocess
 import tempfile
 
 MODEL = "jp.anthropic.claude-sonnet-4-6"
-# Bedrock strict tools support pattern but not minLength or maxLength.
-# Keep each reason on one line, with a non-space character at each end.
+# Enforce this locally. Repeating a bounded pattern for every file exceeded
+# Bedrock's grammar compilation limit on the Japan inference profile.
 REASON_PATTERN = r"^[!-~][ -~]{10,98}[!-~]$"
 SYSTEM = """You are an independent senior Go reviewer. Review every supplied patch,
 including tests and documentation, for concrete correctness, privacy, compatibility and
@@ -18,9 +18,9 @@ Do not flag style, hypothetical future requirements or already handled cases.
 Return one record per file in order, using its exact relative path. Use lowercase
 status values: block for a reproducible defect, unsure if unable to review, or pass
 for a completed review without a blocker. For every file, including passing tests
-and fixtures, describe a specific observed behavior in one English sentence of
-12 to 100 printable ASCII characters. Include trigger and effect for a blocker. No source excerpts,
-links, credentials, user data or markup."""
+and fixtures, give only the final observation in six to ten English words.
+Keep each reason within 12 to 100 printable ASCII characters. Include trigger
+and effect for a blocker. No source excerpts, links, credentials, user data or markup."""
 SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["files"],
     "properties": {"files": {"type": "array", "items": {
@@ -28,7 +28,7 @@ SCHEMA = {
         "properties": {
             "file": {"type": "string"},
             "status": {"type": "string", "enum": ["pass", "block", "unsure"]},
-            "reason": {"type": "string", "pattern": REASON_PATTERN}
+            "reason": {"type": "string", "description": "One specific finding, 6 to 10 words, 12 to 100 characters."}
         }
     }}}
 }

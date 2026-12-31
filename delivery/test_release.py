@@ -142,7 +142,9 @@ class DeliveryTests(unittest.TestCase):
             item = schema["properties"]["files"]["items"]
             self.assertIs(item["additionalProperties"], False)
             self.assertEqual(item["properties"]["status"]["enum"], ["pass", "block", "unsure"])
-            self.assertEqual(item["properties"]["reason"]["pattern"], review.REASON_PATTERN)
+            reason = item["properties"]["reason"]
+            self.assertEqual(reason["type"], "string")
+            self.assertNotIn("pattern", reason)
             self.assertNotIn("GH_TOKEN", env)
             self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", env)
             self.assertNotIn("source fixture", str(args))

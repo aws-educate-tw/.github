@@ -105,6 +105,14 @@ class DeliveryTests(unittest.TestCase):
                 review.check(result, files)
         with patch.dict(result, stopReason="max_tokens"), self.assertRaises(ValueError):
             review.check(result, files)
+        for status in ("block", "unsure", "pass"):
+            for reason in ("x" * 12, "x" * 600):
+                with patch.dict(rows[1], status=status, reason=reason):
+                    self.assertEqual(review.check(result, files)[1]["status"], status)
+            for reason in (None, "", " " + "x" * 11, "x" * 601):
+                with patch.dict(rows[1], status=status, reason=reason), \
+                        self.assertRaisesRegex(ValueError, "Invalid reason for file 2"):
+                    review.check(result, files)
 
     def test_cli_can_reopen_private_input_without_github_credentials(self):
         paths = []
@@ -113,7 +121,13 @@ class DeliveryTests(unittest.TestCase):
             path = Path(args[args.index("--cli-input-json") + 1].removeprefix("file://"))
             paths.append(path)
             self.assertEqual(path.stat().st_mode & 0o077, 0)
-            self.assertEqual(json.loads(path.read_text()), json.loads(path.read_text()))
+            spec = json.loads(path.read_text())["toolConfig"]["tools"][0]["toolSpec"]
+            self.assertIs(spec["strict"], True)
+            schema = spec["inputSchema"]["json"]
+            self.assertIs(schema["additionalProperties"], False)
+            item = schema["properties"]["files"]["items"]
+            self.assertIs(item["additionalProperties"], False)
+            self.assertEqual(item["properties"]["status"]["enum"], ["pass", "block", "unsure"])
             self.assertNotIn("GH_TOKEN", env)
             self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", env)
             self.assertNotIn("source fixture", str(args))

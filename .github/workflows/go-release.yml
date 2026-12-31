@@ -1,0 +1,138 @@
+name: Reviewed Go release
+on:
+  workflow_call:
+    inputs:
+      number:
+        type: number
+        required: true
+      head:
+        type: string
+        required: true
+      module:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
+      ci_file:
+        type: string
+        required: true
+      publish:
+        type: boolean
+        default: false
+    secrets:
+      review_role:
+        required: true
+permissions: {}
+concurrency:
+  group: go-delivery-${{ github.repository_id }}
+  cancel-in-progress: false
+env:
+  CANDIDATE: ${{ inputs.head }}
+  PR_NUMBER: ${{ inputs.number }}
+  MODULE: ${{ inputs.module }}
+  VERSION: ${{ inputs.version }}
+  CI_FILE: ${{ inputs.ci_file }}
+jobs:
+  review:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    outputs:
+      verdict: ${{ steps.ai.outputs.verdict }}
+    steps:
+      - &tools
+        name: Read the pinned shared workflow code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: aws-educate-tw/.github
+          ref: ${{ fromJSON(toJSON(job)).workflow_sha || 'invalid-workflow-ref' }}
+          sparse-checkout: delivery
+          persist-credentials: false
+      - name: Check current CI, scope and maintainer before inference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -I delivery/release.py prepare
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739
+        with:
+          aws-region: ap-northeast-1
+          role-to-assume: ${{ secrets.review_role }}
+          role-duration-seconds: 900
+          mask-aws-account-id: true
+          retry-max-attempts: 2
+      - name: Require an independent verdict on every file
+        id: ai
+        run: python3 -I delivery/review.py
+
+  decide:
+    needs: review
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    outputs:
+      merged: ${{ steps.decide.outputs.merged }}
+    steps:
+      - *tools
+      - name: Record findings or approve and merge the reviewed revision
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERDICT: ${{ needs.review.outputs.verdict }}
+          PUBLISH: ${{ inputs.publish }}
+        run: python3 -I delivery/release.py decide
+
+  verify:
+    needs: decide
+    if: needs.decide.outputs.merged != ''
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      GOWORK: "off"
+      AWS_EC2_METADATA_DISABLED: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ needs.decide.outputs.merged }}
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version: '1.25.x'
+          cache: false
+      - name: Repeat caller CI and compile an external consumer
+        shell: bash
+        run: |
+          bash scripts/check-module.sh
+          cd "$MODULE"
+          path=$(go list -m)
+          test "$path" = "github.com/$GITHUB_REPOSITORY/$MODULE"
+          source=$PWD
+          cd "$(mktemp -d)"
+          export GOPROXY=off
+          go mod init example.org/consumer
+          go mod edit -require="$path@$VERSION" -replace="$path=$source"
+          printf 'package main\nimport _ "%s"\nfunc main() {}\n' "$path" > main.go
+          go build -mod=readonly .
+
+  release:
+    needs: [decide, verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      contents: write
+    steps:
+      - *tools
+      - name: Publish the verified commit without moving tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MERGED: ${{ needs.decide.outputs.merged }}
+        run: python3 -I delivery/release.py release

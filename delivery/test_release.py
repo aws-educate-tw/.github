@@ -110,23 +110,31 @@ class DeliveryTests(unittest.TestCase):
     def test_review_must_cover_every_file_and_finish(self):
         files = [{"file": "a.go"}, {"file": "b.go"}]
         rows = [dict(f, status="pass", reason="Validates the entire input.") for f in files]
-        tool = {"name": "report", "input": {"files": rows}}
-        result = {"stopReason": "tool_use", "output": {"message": {"content": [{"toolUse": tool}]}}}
-        self.assertEqual(review.check(result, files), rows)
-        for bad in [[], rows[:1], rows[:1] * 2, [rows[0], dict(rows[1], status="unknown")]]:
-            with patch.dict(tool["input"], files=bad), self.assertRaises(ValueError):
+
+        def response(items):
+            content = [{"reasoningContent": {}}, {"text": json.dumps({"files": items})}]
+            return {"stopReason": "end_turn", "output": {"message": {"content": content}}}
+
+        self.assertEqual(review.check(response(rows), files), rows)
+        for bad in [[], rows[:1], rows[::-1], rows[:1] * 2, [rows[0], dict(rows[1], status="unknown")]]:
+            with self.assertRaises(ValueError):
+                review.check(response(bad), files)
+        with self.assertRaises(ValueError):
+            review.check(dict(response(rows), stopReason="max_tokens"), files)
+        result = response(rows)
+        parts = result["output"]["message"]["content"]
+        for bad in ([], [parts[0]], parts * 2, [*parts, {"toolUse": {}}], [{"text": "{"}]):
+            with patch.dict(result["output"]["message"], content=bad), self.assertRaises(ValueError):
                 review.check(result, files)
-        with patch.dict(result, stopReason="max_tokens"), self.assertRaises(ValueError):
-            review.check(result, files)
         for status in ("block", "unsure", "pass"):
             for reason in ("OK", "A repeated event is counted once. " * 30, "Valid input — accepted."):
                 with patch.dict(rows[1], status=status, reason=reason):
-                    checked = review.check(result, files)[1]
+                    checked = review.check(response(rows), files)[1]
                     self.assertEqual((checked["status"], checked["reason"]), (status, reason))
             for reason in (None, "", " \n\t ", 12):
                 with patch.dict(rows[1], status=status, reason=reason), \
                         self.assertRaisesRegex(ValueError, "Invalid reason for file 2"):
-                    review.check(result, files)
+                    review.check(response(rows), files)
 
     def test_cli_can_reopen_private_input_without_github_credentials(self):
         paths = []
@@ -135,9 +143,13 @@ class DeliveryTests(unittest.TestCase):
             path = Path(args[args.index("--cli-input-json") + 1].removeprefix("file://"))
             paths.append(path)
             self.assertEqual(path.stat().st_mode & 0o077, 0)
-            spec = json.loads(path.read_text())["toolConfig"]["tools"][0]["toolSpec"]
-            self.assertIs(spec["strict"], True)
-            schema = spec["inputSchema"]["json"]
+            request = json.loads(path.read_text())
+            self.assertEqual(request["modelId"], "jp.anthropic.claude-opus-5-5")
+            self.assertNotIn("toolConfig", request)
+            self.assertEqual(set(request["inferenceConfig"]), {"maxTokens"})
+            fmt = request["outputConfig"]["textFormat"]
+            self.assertEqual(fmt["type"], "json_schema")
+            schema = json.loads(fmt["structure"]["jsonSchema"]["schema"])
             self.assertIs(schema["additionalProperties"], False)
             item = schema["properties"]["files"]["items"]
             self.assertIs(item["additionalProperties"], False)

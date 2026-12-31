@@ -91,7 +91,7 @@ def changes(pr):
 
 
 def prepare():
-    require(1 <= int(os.environ["GITHUB_RUN_NUMBER"]) <= int(os.environ["TRIAL_LIMIT"]) <= 8,
+    require(1 <= int(os.environ["GITHUB_RUN_NUMBER"]) <= int(os.environ["TRIAL_LIMIT"]) <= 10,
             "Trial limit reached")
     actor = api("collaborators/" + os.environ["GITHUB_ACTOR"] + "/permission")
     require(actor.get("role_name") in ("maintain", "admin"), "Maintainer required")

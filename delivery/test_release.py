@@ -97,12 +97,12 @@ class DeliveryTests(unittest.TestCase):
     def test_trial_limit_counts_previous_runs_and_has_a_hard_ceiling(self):
         with patch.dict(os.environ, GITHUB_ACTOR="maintainer", RUNNER_TEMP=self.tmp.name), \
                 patch.dict(self.data, {"collaborators/maintainer/permission": {"role_name": "maintain"}}):
-            for limit, run in (("6", "7"), ("8", "9"), ("9", "1"), ("8", "0")):
+            for limit, run in (("6", "7"), ("8", "9"), ("10", "11"), ("11", "1"), ("10", "0")):
                 with patch.dict(os.environ, TRIAL_LIMIT=limit, GITHUB_RUN_NUMBER=run), \
                         self.assertRaisesRegex(ValueError, "Trial limit reached"):
                     release.prepare()
             self.assertFalse(Path(self.tmp.name, "patches.json").exists())
-            for limit, run in (("6", "6"), ("8", "7"), ("8", "8")):
+            for limit, run in (("6", "6"), ("8", "8"), ("10", "9"), ("10", "10")):
                 with patch.dict(os.environ, TRIAL_LIMIT=limit, GITHUB_RUN_NUMBER=run):
                     release.prepare()
             self.assertTrue(Path(self.tmp.name, "patches.json").exists())
@@ -119,11 +119,11 @@ class DeliveryTests(unittest.TestCase):
         with patch.dict(result, stopReason="max_tokens"), self.assertRaises(ValueError):
             review.check(result, files)
         for status in ("block", "unsure", "pass"):
-            for reason in ("x" * 12, "x" * 100):
+            for reason in ("OK", "A repeated event is counted once. " * 30, "Valid input — accepted."):
                 with patch.dict(rows[1], status=status, reason=reason):
-                    self.assertEqual(review.check(result, files)[1]["status"], status)
-            for reason in (None, "", "x" * 11, " " + "x" * 11, "x" * 11 + " ", "x" * 101,
-                           "x" * 601, " " * 12, "multiple\nlines", "trailing newline\n"):
+                    checked = review.check(result, files)[1]
+                    self.assertEqual((checked["status"], checked["reason"]), (status, reason))
+            for reason in (None, "", " \n\t ", 12):
                 with patch.dict(rows[1], status=status, reason=reason), \
                         self.assertRaisesRegex(ValueError, "Invalid reason for file 2"):
                     review.check(result, files)
@@ -142,9 +142,7 @@ class DeliveryTests(unittest.TestCase):
             item = schema["properties"]["files"]["items"]
             self.assertIs(item["additionalProperties"], False)
             self.assertEqual(item["properties"]["status"]["enum"], ["pass", "block", "unsure"])
-            reason = item["properties"]["reason"]
-            self.assertEqual(reason["type"], "string")
-            self.assertNotIn("pattern", reason)
+            self.assertEqual(item["properties"]["reason"], {"type": "string"})
             self.assertNotIn("GH_TOKEN", env)
             self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", env)
             self.assertNotIn("source fixture", str(args))

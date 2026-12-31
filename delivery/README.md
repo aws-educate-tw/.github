@@ -27,8 +27,10 @@ These runtime checks cannot enforce branch protections against direct writers.
    text and cannot run it. Enable only for code approved for this model.
 2. Read the summary. A hold cannot merge. The developer fixes the original branch,
    waits for new CI and dispatches a new run with the new SHA. Each dispatch uses
-   a slot, including failed runs. Up to six runs of the dedicated caller are
-   eligible during the pilot. Do not recreate the caller to reset its counter.
+   a slot, including failed runs. The dedicated caller defaults to six runs.
+   A separately reviewed caller can pin `trial_limit` to an absolute run number
+   up to eight. Never expose this setting as a dispatch input or recreate the
+   caller to reset its counter.
 3. With `publish` enabled, a complete pass allows a separate job to approve and
    squash the same revision. The bot does not receive cloud credentials.
 4. A read-only job checks out the merge commit, repeats the module checks and

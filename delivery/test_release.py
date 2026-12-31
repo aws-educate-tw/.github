@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -104,6 +105,26 @@ class DeliveryTests(unittest.TestCase):
                 review.check(result, files)
         with patch.dict(result, stopReason="max_tokens"), self.assertRaises(ValueError):
             review.check(result, files)
+
+    def test_cli_can_reopen_private_input_without_github_credentials(self):
+        paths = []
+
+        def invoke(args, env, **kwargs):
+            path = Path(args[args.index("--cli-input-json") + 1].removeprefix("file://"))
+            paths.append(path)
+            self.assertEqual(path.stat().st_mode & 0o077, 0)
+            self.assertEqual(json.loads(path.read_text()), json.loads(path.read_text()))
+            self.assertNotIn("GH_TOKEN", env)
+            self.assertNotIn("ACTIONS_ID_TOKEN_REQUEST_TOKEN", env)
+            self.assertNotIn("source fixture", str(args))
+            raise TimeoutError
+
+        with patch.dict(os.environ, GH_TOKEN="mock", ACTIONS_ID_TOKEN_REQUEST_TOKEN="mock",
+                        AWS_REGION="test", AWS_ACCESS_KEY_ID="test", AWS_SECRET_ACCESS_KEY="test",
+                        AWS_SESSION_TOKEN="test"), patch.object(review.subprocess, "run", invoke):
+            with self.assertRaises(TimeoutError):
+                review.review([{"file": "main.go", "patch": "source fixture"}])
+        self.assertFalse(paths[0].exists())
 
     def test_findings_and_preview_never_approve(self):
         with patch.dict(os.environ, VERDICT="hold"), self.assertRaises(ValueError):

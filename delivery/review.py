@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 
 MODEL = "jp.anthropic.claude-sonnet-4-6"
 SYSTEM = """You are an independent senior Go reviewer. Review every supplied patch,
@@ -38,12 +39,16 @@ def review(patches):
             "toolChoice": {"tool": {"name": "report"}}
         }
     }
-    result = subprocess.run(
-        ["aws", "bedrock-runtime", "converse", "--cli-input-json", "file:///dev/stdin", "--output", "json"],
-        input=json.dumps(request).encode(), capture_output=True, timeout=145,
-        env={k: os.environ[k] for k in ("PATH", "AWS_REGION", "AWS_ACCESS_KEY_ID",
-                                        "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")} |
-            {"AWS_MAX_ATTEMPTS": "1", "AWS_EC2_METADATA_DISABLED": "true"})
+    # The CLI can reopen its input. Keep it private and off the command line.
+    with tempfile.NamedTemporaryFile(mode="w") as body:
+        json.dump(request, body)
+        body.flush()
+        result = subprocess.run(
+            ["aws", "bedrock-runtime", "converse", "--cli-input-json", "file://" + body.name, "--output", "json"],
+            capture_output=True, timeout=145,
+            env={k: os.environ[k] for k in ("PATH", "AWS_REGION", "AWS_ACCESS_KEY_ID",
+                                            "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN")} |
+                {"AWS_MAX_ATTEMPTS": "1", "AWS_EC2_METADATA_DISABLED": "true"})
     if result.returncode:
         raise RuntimeError("Model request failed. No approval.")
     return json.loads(result.stdout)
